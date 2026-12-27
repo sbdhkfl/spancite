@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SpanCite — make LLM extractions verifiable</title>
+<style>
+  :root { color-scheme: dark; --bg:#0a0f1e; --card:#111a30; --ink:#e9f0ff; --muted:#8da2c9; --accent:#34d399; --warn:#fbbf24; --bad:#f87171; --line:#22304f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background: radial-gradient(1000px 600px at 85% -5%, #123d34 0%, var(--bg) 58%); color:var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:1120px; margin:0 auto; padding:42px 20px 60px; }
+  .badge { display:inline-block; padding:5px 10px; border:1px solid var(--line); border-radius:999px; color:var(--accent); font-size:12px; letter-spacing:.08em; text-transform:uppercase; }
+  h1 { font-size: clamp(32px, 5vw, 52px); letter-spacing:-.03em; margin:14px 0 10px; line-height:1.05; }
+  h1 span { color:var(--accent); }
+  .sub { color:var(--muted); font-size:17px; max-width:760px; line-height:1.55; }
+  .app { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:26px; }
+  @media (max-width: 900px) { .app { grid-template-columns:1fr; } }
+  .card { background:linear-gradient(180deg,rgba(255,255,255,.03),transparent),var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; }
+  label { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; margin:12px 0 7px; }
+  textarea { width:100%; background:#08101f; color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:12px; font:13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize:vertical; }
+  #source { height:210px; } #ext { height:150px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  button { background:var(--accent); color:#05160f; border:0; border-radius:9px; padding:9px 14px; font-weight:700; cursor:pointer; font-size:14px; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); font-weight:600; }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
+  .stat { background:#08101f; border:1px solid var(--line); border-radius:10px; padding:8px 12px; min-width:100px; }
+  .stat b { display:block; font-size:20px; } .stat span { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  .item { display:flex; gap:10px; align-items:baseline; padding:8px 10px; background:#08101f; border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:6px; margin:6px 0; font-size:13px; }
+  .item.miss { border-left-color:var(--bad); }
+  .item b { min-width:78px; color:var(--ink); }
+  .item small { color:var(--muted); }
+  .doc { white-space:pre-wrap; font:13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:#08101f; border:1px solid var(--line); border-radius:10px; padding:14px; max-height:340px; overflow:auto; }
+  mark { background:#14532d; color:#bbf7d0; border-bottom:2px solid var(--accent); padding:1px 2px; border-radius:3px; }
+  footer { margin-top:28px; color:var(--muted); font-size:13px; text-align:center; } a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <span class="badge">Google · grounded extraction</span>
+  <h1>Make every extraction <span>citable.</span></h1>
+  <p class="sub">Paste source text and the JSON an LLM extracted from it. SpanCite locates exact character spans, reports line numbers and confidence, highlights the source, and flags anything that cannot be grounded.</p>
+  <div class="app">
+    <section class="card">
+      <label for="source">Source text</label>
+      <textarea id="source" spellcheck="false"></textarea>
+      <label for="ext">Extractions JSON — <code>[{"label": "...", "text": "..."}]</code></label>
+      <textarea id="ext" spellcheck="false"></textarea>
+      <div class="row">
+        <label style="margin:0; text-transform:none; letter-spacing:0">Fuzzy threshold</label>
+        <input id="threshold" type="number" min="0" max="1" step="0.01" value="0.82" style="width:86px;background:#08101f;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px" />
+        <button id="run">Verify grounding</button>
+        <button id="sample" class="ghost">Load sample</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="stats">
+        <div class="stat"><b id="cov">—</b><span>coverage</span></div>
+        <div class="stat"><b id="ok">—</b><span>grounded</span></div>
+        <div class="stat"><b id="miss">—</b><span>ungrounded</span></div>
+      </div>
+      <div id="items"></div>
+      <label style="margin-top:14px">Grounded source</label>
+      <div id="doc" class="doc"></div>
+    </section>
+  </div>
+  <footer>SpanCite · MIT · <a href="https://github.com/sbdhkfl/spancite">github.com/sbdhkfl/spancite</a></footer>
+</main>
+<script>
+const SAMPLE_SOURCE = `MASTER SERVICES AGREEMENT
+
+This Agreement is entered into on 2026-03-04 between Acme Robotics GmbH ("Supplier") and Northwind Retail Inc. ("Customer").
+
+1. Term. The initial term is twenty-four (24) months from the Effective Date.
+2. Fees. Customer shall pay $18,500 per month, net 30 days from invoice.
+3. Liability. Each party's aggregate liability is capped at 12 months of fees.
+4. Governing Law. This Agreement is governed by the laws of the State of Delaware.`;
+const SAMPLE_EXT = JSON.stringify([
+  { label: 'effective_date', text: '2026-03-04' },
+  { label: 'supplier', text: 'Acme Robotics GmbH' },
+  { label: 'customer', text: 'Northwind Retail Inc.' },
+  { label: 'term', text: 'twenty-four (24) months' },
+  { label: 'fee', text: '$18,500 per month' },
+  { label: 'liability_cap', text: '12 months of fees' },
+  { label: 'governing_law', text: 'State of Delaware' },
+  { label: 'penalty', text: 'late fee of 5% per week' }
+], null, 2);
+const $ = (id) => document.getElementById(id);
+function squash(text){ let out=''; const map=[]; let sp=false; for(let i=0;i<text.length;i++){ const ch=text[i]; if(/\\s/.test(ch)){ if(out.length>0) sp=true; continue; } if(sp){ out+=' '; map.push(i-1); sp=false; } out+=ch; map.push(i); } return {out,map}; }
+function lineStarts(t){ const s=[0]; for(let i=0;i<t.length;i++) if(t[i]==='\\n') s.push(i+1); return s; }
+function lineCol(t,off,starts){ let lo=0,hi=starts.length-1; while(lo<hi){ const mid=(lo+hi+1)>>1; if(starts[mid]<=off)lo=mid; else hi=mid-1; } return {line:lo+1,column:off-starts[lo]+1}; }
+function lcs(a,b){ const dp=new Array(b.length+1).fill(0); for(let i=1;i<=a.length;i++){ let prev=0; for(let j=1;j<=b.length;j++){ const tmp=dp[j]; dp[j]=a[i-1]===b[j-1]?prev+1:Math.max(dp[j],dp[j-1]); prev=tmp; } } return dp[b.length]; }
+function tokens(t){ const out=[]; const re=/\\S+/g; let m; while((m=re.exec(t))!==null) out.push({raw:m[0],norm:m[0].toLowerCase().replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu,''),start:m.index,end:m.index+m[0].length}); return out; }
+function findSpan(source,quote,threshold){
+  const needle=String(quote||'').trim(); if(!needle) return null;
+  const starts=lineStarts(source);
+  const loc=(o,len,method,conf)=>{ const lc=lineCol(source,o,starts); const el=lineCol(source,o+Math.max(0,len-1),starts); return {start:o,end:o+len,text:source.slice(o,o+len),line:lc.line,column:lc.column,endLine:el.line,method,confidence:conf}; };
+  const ex=source.indexOf(needle); if(ex!==-1) return loc(ex,needle.length,'exact',1);
+  const sq=squash(source), nq=squash(needle);
+  if(nq.out){ const i=sq.out.indexOf(nq.out); if(i!==-1){ const s=sq.map[i], e=sq.map[i+nq.out.length-1]+1; return loc(s,e-s,'whitespace',0.99); } }
+  if(nq.out && sq.out.toLowerCase().length===sq.out.length){ const i=sq.out.toLowerCase().indexOf(nq.out.toLowerCase()); if(i!==-1){ const s=sq.map[i], e=sq.map[i+nq.out.length-1]+1; return loc(s,e-s,'casefold',0.97); } }
+  const qt=tokens(needle), st=tokens(source); if(!qt.length||!st.length) return null;
+  const qn=qt.map(t=>t.norm||t.raw.toLowerCase()), sn=st.map(t=>t.norm||t.raw.toLowerCase());
+  let best={score:0,startIdx:-1,endIdx:-1};
+  const sizes=[...new Set([Math.max(1,qt.length-1),qt.length,qt.length+1])].filter(w=>w<=st.length);
+  for(const w of sizes){ for(let i=0;i+w<=st.length;i++){ const win=sn.slice(i,i+w); const score=(2*lcs(qn,win))/(qn.length+win.length); if(score>best.score) best={score,startIdx:i,endIdx:i+w-1}; } }
+  if(best.startIdx===-1||best.score<threshold) return null;
+  const s=st[best.startIdx].start, e=st[best.endIdx].end; return loc(s,e-s,'fuzzy',Number(best.score.toFixed(4)));
+}
+function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function render(){
+  const source=$('source').value; let extractions;
+  try { const d=JSON.parse($('ext').value); extractions=Array.isArray(d)?d:(d.extractions||null); if(!extractions) throw new Error('Expected an array or {"extractions": [...]}'); }
+  catch(e){ $('items').innerHTML=`<div class="item miss"><b>JSON</b> ${esc(e.message)}</div>`; $('cov').textContent='—'; $('ok').textContent='—'; $('miss').textContent='—'; $('doc').textContent=''; return; }
+  const threshold=Math.max(0,Math.min(1,Number($('threshold').value)||0.82));
+  const results=extractions.map((x,i)=>{ const text=String(x.text??x.value??x.quote??''); const label=x.label??x.field??`item_${i+1}`; const span=findSpan(source,text,threshold); return {label,text,span}; });
+  const grounded=results.filter(r=>r.span).length;
+  $('cov').textContent=results.length?Math.round(grounded/results.length*100)+'%':'100%';
+  $('ok').textContent=grounded; $('miss').textContent=results.length-grounded;
+  $('items').innerHTML=results.map(r=>`<div class="item ${r.span?'':'miss'}"><b>${esc(String(r.label))}</b><div>${r.span?`<span style="color:var(--accent)">${esc(r.span.text.slice(0,80))}</span><br><small>L${r.span.line}:C${r.span.column}–L${r.span.endLine} · ${Math.round(r.span.confidence*100)}% ${r.span.method}</small>`:`<span style="color:var(--bad)">UNGROUNDED</span> — not found in source<br><small>claimed: ${esc(r.text.slice(0,80))}</small>`}</div></div>`).join('') || '<div class="item">No extractions.</div>';
+  const spans=results.filter(r=>r.span).map(r=>({...r.span,label:r.label})).sort((a,b)=>a.start-b.start||b.end-a.end);
+  const chosen=[]; let cur=0; for(const s of spans){ if(s.start<cur) continue; chosen.push(s); cur=s.end; }
+  let html=''; let pos=0; for(const s of chosen){ html+=esc(source.slice(pos,s.start)); html+=`<mark title="${esc(String(s.label))}">${esc(source.slice(s.start,s.end))}</mark>`; pos=s.end; } html+=esc(source.slice(pos));
+  $('doc').innerHTML=html;
+}
+$('run').onclick=render; $('threshold').addEventListener('input',render);
+$('sample').onclick=()=>{ $('source').value=SAMPLE_SOURCE; $('ext').value=SAMPLE_EXT; render(); };
+$('source').addEventListener('input',render); $('ext').addEventListener('input',render);
+$('source').value=SAMPLE_SOURCE; $('ext').value=SAMPLE_EXT; render();
+</script>
+</body>
+</html>

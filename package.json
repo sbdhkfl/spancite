@@ -1,0 +1,38 @@
+{
+  "name": "spancite",
+  "version": "1.0.0",
+  "description": "Verify that LLM extractions are grounded in source text: exact character spans, line numbers, confidence and hallucination flags.",
+  "type": "module",
+  "bin": {
+    "spancite": "bin/spancite.js"
+  },
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node bin/spancite.js --help"
+  },
+  "keywords": [
+    "grounding",
+    "citations",
+    "langextract",
+    "structured-extraction",
+    "llm",
+    "hallucination-detection",
+    "span-grounding",
+    "spancite"
+  ],
+  "author": "sbdhkfl",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}
